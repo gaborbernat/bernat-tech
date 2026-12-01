@@ -7,7 +7,7 @@
   "devDependencies": {
     "glob": "14.0.6",
     "shiki": "4.6.0",
-    "vnu-jar": "^26.11.17"
+    "vnu-jar": "^26.11.20"
   },
   "dependencies": {
     "mermaid": "12.3.0",
