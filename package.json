@@ -5,8 +5,8 @@
     "highlight": "node scripts/highlight.mjs"
   },
   "devDependencies": {
-    "glob": "15.0.0",
-    "shiki": "4.6.0",
+    "glob": "15.0.3",
+    "shiki": "4.6.1",
     "vnu-jar": "^26.11.28"
   },
   "dependencies": {
