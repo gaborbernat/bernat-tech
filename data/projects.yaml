@@ -209,6 +209,7 @@ primary:
     kind: home-assistant
     ci: check
     pypi: "false"
+    bestpractices-id: "18206"
   - name: PyVenvManage
     org: tox-dev
     label: PyVenv Manage 2
