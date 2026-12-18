@@ -28,6 +28,8 @@
 {{ $ghaUsageCount := int (or $d.gha_usage_count 0) }}
 {{ $jbDownloads := int (or $d.jb_downloads 0) }}
 {{ $haInstalls := int (or $d.ha_installs 0) }}
+{{ $condaDownloads := int (or $d.conda_downloads 0) }}
+{{ $brewInstalls := int (or $d.brew_installs 0) }}
 {{ $jbVersion := or $d.jb_version "" }}
 {{ $jbReleaseUnix := int (or $d.jb_release_unix 0) }}
 {{ $stars := int (or $d.stars 0) }}
@@ -64,34 +66,32 @@
 {{- end }}
 
 <tr{{ with $p.role }} class="{{ . }}"{{ end }} data-filter-langs="{{ delimit $langs "," }}" data-filter-kinds="{{ delimit $kinds "," }}" data-filter-orgs="{{ $org }}">
+{{- /* a rank sits beside the count it ranks, so each source's badge is built once here and placed by its cell */ -}}
+{{- $rankBadge := dict -}}
+{{- range $source, $rank := (or $d.ranks dict) -}}
+  {{- $position := replace (lang.FormatNumber 0 $rank.position) "," "_" -}}
+  {{- $of := replace (lang.FormatNumber 0 $rank.of) "," "_" -}}
+  {{- $asOf := (time $rank.as_of).Format "2006-01-02" -}}
+  {{- $tip := printf "#%s of the %s most downloaded PyPI packages over 30 days (hugovk/top-pypi-packages, %s)" $position $of $asOf -}}
+  {{- if eq $source "jetbrains" -}}
+    {{- $tip = printf "#%s JetBrains Marketplace plugin by all-time downloads (as of %s)" $position $asOf -}}
+  {{- else if eq $source "homebrew" -}}
+    {{- $tip = printf "#%s of %s Homebrew formulae by installs on request over 30 days (formulae.brew.sh, %s)" $position $of $asOf -}}
+  {{- else if eq $source "conda" -}}
+    {{- $tip = printf "#%s of %s conda packages by downloads from conda-forge and Anaconda's default channel in %s (anaconda-package-data)" $position $of ((time $rank.as_of).Format "January 2006") -}}
+  {{- else if eq $source "debian" -}}
+    {{- $tip = printf "#%s of %s Debian packages by machines reporting it installed (popcon.debian.org, %s)" $position $of $asOf -}}
+  {{- else if eq $source "home-assistant" -}}
+    {{- $tip = printf "#%s of %s Home Assistant custom integrations by installations sharing analytics (analytics.home-assistant.io, %s)" $position $of $asOf -}}
+  {{- end -}}
+  {{- $rankBadge = merge $rankBadge (dict $source (printf `<span class="badge badge-gray has-tip rank-badge">#%s<span class="tip">%s</span></span>` $position (htmlEscape $tip) | safeHTML)) -}}
+{{- end }}
   <td class="row-num"></td>
   <td>
     {{- if ne $repo $name -}}
       <a href="https://github.com/{{ $org }}/{{ $repo }}/tree/{{ $defaultBranch }}/{{ $name }}">{{ $label }}</a>
     {{- else -}}
       <a href="https://github.com/{{ $org }}/{{ $repo }}">{{ $label }}</a>
-    {{- end -}}
-    {{- range slice "pypi" "conda" "jetbrains" "homebrew" "debian" "home-assistant" -}}
-      {{- $source := . -}}
-      {{- with index (or $d.ranks dict) $source -}}
-        {{- $position := replace (lang.FormatNumber 0 .position) "," "_" -}}
-        {{- $of := replace (lang.FormatNumber 0 .of) "," "_" -}}
-        {{- $asOf := (time .as_of).Format "2006-01-02" -}}
-        {{- $icon := index (dict "pypi" "fab fa-python" "jetbrains" "si si-intellijidea" "homebrew" "fas fa-beer-mug-empty" "home-assistant" "si si-homeassistant" "conda" "si si-anaconda" "debian" "si si-debian") $source -}}
-        {{- $tip := printf "#%s of the %s most downloaded PyPI packages over 30 days (hugovk/top-pypi-packages, %s)" $position $of $asOf -}}
-        {{- if eq $source "jetbrains" -}}
-          {{- $tip = printf "#%s JetBrains Marketplace plugin by all-time downloads (as of %s)" $position $asOf -}}
-        {{- else if eq $source "homebrew" -}}
-          {{- $tip = printf "#%s of %s Homebrew formulae by installs on request over 30 days (formulae.brew.sh, %s)" $position $of $asOf -}}
-        {{- else if eq $source "conda" -}}
-          {{- $tip = printf "#%s of %s conda packages by downloads from conda-forge and Anaconda's default channel in %s (anaconda-package-data)" $position $of ((time .as_of).Format "January 2006") -}}
-        {{- else if eq $source "debian" -}}
-          {{- $tip = printf "#%s of %s Debian packages by machines reporting it installed (popcon.debian.org, %s)" $position $of $asOf -}}
-        {{- else if eq $source "home-assistant" -}}
-          {{- $tip = printf "#%s of %s Home Assistant custom integrations by installations sharing analytics (analytics.home-assistant.io, %s)" $position $of $asOf -}}
-        {{- end -}}
-        <span class="badge badge-gray has-tip rank-badge"><i class="{{ $icon }}"></i> #{{ $position }}<span class="tip">{{ $tip }}</span></span>
-      {{- end -}}
     {{- end -}}
   </td>
   <td class="col-type">
@@ -100,7 +100,7 @@
   {{- range $cols -}}
     {{- $col := trim . " " -}}
     {{- if and $missing (in $statCols $col) -}}
-  <td class="col-data{{ if eq $col "downloads" }} dl-cell{{ else if eq $col "stars" }} star-cell{{ end }}" data-value=""></td>
+  <td class="col-data{{ if eq $col "downloads" }} col-downloads dl-cell{{ else if eq $col "stars" }} star-cell{{ end }}" data-value=""></td>
     {{- else if eq $col "version" -}}
   <td class="col-data">
       {{- if $showPypi -}}
@@ -119,13 +119,14 @@
   </td>
     {{- else if eq $col "downloads" -}}
       {{- if $noRelease -}}
-  <td class="col-data"></td>
+  <td class="col-data col-downloads"></td>
       {{- else -}}
-      {{- $downloads := 0 -}}
-      {{- $sortValue := 0 -}}
-      {{- if $showPypi -}}
-        {{- $downloads = $pypiDownloads -}}
-        {{- $sortValue = div $pypiDownloads 30 -}}
+      {{- /* only sources counted per month add up; Debian counts machines, Arch a share, and the rest all-time totals */ -}}
+      {{- $monthly := add $condaDownloads $brewInstalls -}}
+      {{- if $showPypi -}}{{ $monthly = add $monthly $pypiDownloads -}}{{- end -}}
+      {{- $downloads := $monthly -}}
+      {{- $sortValue := div $monthly 30 -}}
+      {{- if gt $monthly 0 -}}
       {{- else if $jetbrainsId -}}
         {{- $downloads = $jbDownloads -}}
       {{- else if gt $ghaUsageCount 0 -}}
@@ -137,17 +138,23 @@
         {{- end -}}
       {{- end -}}
       {{- $formatted := replace (lang.FormatNumber 0 $downloads) "," "_" -}}
-      {{- $monthly := 0 -}}
-      {{- if $showPypi -}}{{ $monthly = $pypiDownloads -}}{{- end -}}
-  <td class="dl-cell col-data" data-value="{{ $sortValue }}" data-monthly="{{ $monthly }}">
+  <td class="dl-cell col-data col-downloads" data-value="{{ $sortValue }}" data-monthly="{{ $monthly }}">
       {{- if gt $haInstalls 0 -}}
-        <a href="https://analytics.home-assistant.io/custom_integrations.json"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $haInstalls) "," "_" }} installs</span></a>{{ " " }}
+        <a href="https://analytics.home-assistant.io/custom_integrations.json"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $haInstalls) "," "_" }} installs</span></a>{{ index $rankBadge "home-assistant" }}{{ " " }}
       {{- end -}}
-      {{- if gt $downloads 0 -}}
-        {{- if $showPypi -}}
-        <a href="https://pepy.tech/projects/{{ $name }}"><span class="badge badge-green">{{ $formatted }}/mo</span></a>
-        {{- else if $jetbrainsId -}}
-        <a href="https://plugins.jetbrains.com/plugin/{{ $jetbrainsId }}-{{ $jetbrainsSlug }}"><span class="badge badge-green">{{ $formatted }} total</span></a>
+      {{- if gt $monthly 0 -}}
+        {{- $parts := slice -}}
+        {{- if and $showPypi (gt $pypiDownloads 0) }}{{ $parts = $parts | append (printf "PyPI %s" (replace (lang.FormatNumber 0 $pypiDownloads) "," "_")) }}{{ end -}}
+        {{- if gt $condaDownloads 0 }}{{ $parts = $parts | append (printf "conda %s" (replace (lang.FormatNumber 0 $condaDownloads) "," "_")) }}{{ end -}}
+        {{- if gt $brewInstalls 0 }}{{ $parts = $parts | append (printf "Homebrew %s" (replace (lang.FormatNumber 0 $brewInstalls) "," "_")) }}{{ end -}}
+        {{- if $showPypi }}<a href="https://pepy.tech/projects/{{ $name }}">{{ end -}}
+        <span class="badge badge-green{{ if gt (len $parts) 1 }} has-tip{{ end }}">{{ $formatted }}/mo
+          {{- if gt (len $parts) 1 }}<span class="tip">{{ delimit $parts " · " }}</span>{{ end -}}
+        </span>
+        {{- if $showPypi }}</a>{{ end -}}
+      {{- else if gt $downloads 0 -}}
+        {{- if $jetbrainsId -}}
+        <a href="https://plugins.jetbrains.com/plugin/{{ $jetbrainsId }}-{{ $jetbrainsSlug }}"><span class="badge badge-green">{{ $formatted }} total</span></a>{{ index $rankBadge "jetbrains" }}
         {{- else if gt $ghaUsageCount 0 -}}
         <a href="https://github.com/search?q=%22uses%3A+{{ $org }}/{{ $repo }}%22&type=code"><span class="badge badge-green">{{ $formatted }} repos</span></a>
         {{- else if gt $ghDownloads 0 -}}
@@ -268,31 +275,29 @@
   </td>
     {{- else if eq $col "installs" -}}
   {{- /* one cell per channel that publishes numbers; a channel the project is not on stays empty and sorts last */ -}}
-  <td class="col-installs"{{ if and $showPypi (gt $pypiDownloads 0) }} data-value="{{ $pypiDownloads }}"{{ end }}>
+  <td class="col-installs ch-pypi"{{ if and $showPypi (gt $pypiDownloads 0) }} data-value="{{ $pypiDownloads }}"{{ end }}>
       {{- if and $showPypi (gt $pypiDownloads 0) -}}
         <a href="https://pepy.tech/projects/{{ $name }}"><span class="badge badge-green{{ with $d.pypi_installers }} has-tip{{ end }}">{{ replace (lang.FormatNumber 0 $pypiDownloads) "," "_" }}/mo
           {{- with $d.pypi_installers -}}
             <span class="tip">{{ range $index, $share := . }}{{ if $index }} · {{ end }}{{ index $share 0 }} {{ index $share 1 }}%{{ end }}</span>
           {{- end -}}
-        </span></a>
+        </span></a>{{ index $rankBadge "pypi" }}
       {{- end -}}
   </td>
-  {{- $condaDownloads := int (or $d.conda_downloads 0) -}}
-  <td class="col-installs"{{ if gt $condaDownloads 0 }} data-value="{{ $condaDownloads }}"{{ end }}>
+  <td class="col-installs ch-conda"{{ if gt $condaDownloads 0 }} data-value="{{ $condaDownloads }}"{{ end }}>
       {{- if gt $condaDownloads 0 -}}
-        <a href="https://anaconda.org/conda-forge/{{ or $p.conda (lower $name) }}"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $condaDownloads) "," "_" }}/mo</span></a>
+        <a href="https://anaconda.org/conda-forge/{{ or $p.conda (lower $name) }}"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $condaDownloads) "," "_" }}/mo</span></a>{{ index $rankBadge "conda" }}
       {{- end -}}
   </td>
-  {{- $brewInstalls := int (or $d.brew_installs 0) -}}
-  <td class="col-installs"{{ if gt $brewInstalls 0 }} data-value="{{ $brewInstalls }}"{{ end }}>
+  <td class="col-installs ch-homebrew"{{ if gt $brewInstalls 0 }} data-value="{{ $brewInstalls }}"{{ end }}>
       {{- if gt $brewInstalls 0 -}}
-        <a href="https://formulae.brew.sh/formula/{{ $p.homebrew }}"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $brewInstalls) "," "_" }}/mo</span></a>
+        <a href="https://formulae.brew.sh/formula/{{ $p.homebrew }}"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $brewInstalls) "," "_" }}/mo</span></a>{{ index $rankBadge "homebrew" }}
       {{- end -}}
   </td>
   {{- $debianInstalls := int (or $d.debian_installs 0) -}}
   <td class="col-installs"{{ if gt $debianInstalls 0 }} data-value="{{ $debianInstalls }}"{{ end }}>
       {{- if gt $debianInstalls 0 -}}
-        <a href="https://qa.debian.org/popcon.php?package={{ $p.debian }}"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $debianInstalls) "," "_" }}</span></a>
+        <a href="https://qa.debian.org/popcon.php?package={{ $p.debian }}"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $debianInstalls) "," "_" }}</span></a>{{ index $rankBadge "debian" }}
       {{- end -}}
   </td>
   {{- $archShare := float (or $d.arch_share 0) -}}

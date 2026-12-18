@@ -8,7 +8,7 @@
 {{ $headerRow := slice (printf `<th>#</th><th data-sort="name">%s</th><th class="col-type" title="Language / Kind" aria-label="Language / Kind"></th>` (or (.Get "name") "Name")) }}
 {{- range $cols -}}
   {{- $col := trim . " " -}}
-  {{- if eq $col "downloads" -}}{{ $headerRow = $headerRow | append `<th class="col-data" data-sort="downloads">Downloads</th>` }}
+  {{- if eq $col "downloads" -}}{{ $toggle := "" }}{{ if in $cols "installs" }}{{ $toggle = `<button type="button" class="dl-breakdown-toggle" aria-expanded="false" aria-label="Downloads per ecosystem" title="Show downloads per ecosystem"><i class="fas fa-angles-right" aria-hidden="true"></i></button>` }}{{ end }}{{ $headerRow = $headerRow | append (printf `<th class="col-data col-downloads" data-sort="downloads" title="PyPI, conda and Homebrew per month; all-time or active counts where a project has no monthly source">Downloads%s</th>` $toggle) }}
   {{- else if eq $col "version" -}}{{ $headerRow = $headerRow | append `<th class="col-data">Version</th>` }}
   {{- else if eq $col "release" -}}{{ $headerRow = $headerRow | append `<th class="col-data" data-sort="date">Release</th>` }}
   {{- else if eq $col "last-commit" -}}{{ $headerRow = $headerRow | append `<th class="col-data" data-sort="date">Last Commit</th>` }}
@@ -57,10 +57,10 @@
   {{- $footRow := slice `<td></td><td class="summary-label">Total</td><td class="col-type"></td>` -}}
   {{- range $cols -}}
     {{- $col := trim . " " -}}
-    {{- if eq $col "downloads" -}}{{ $footRow = $footRow | append `<td class="dl-cell col-data summary-downloads"></td>` }}
+    {{- if eq $col "downloads" -}}{{ $footRow = $footRow | append `<td class="dl-cell col-data col-downloads summary-downloads"></td>` }}
     {{- else if eq $col "stars" -}}{{ $footRow = $footRow | append `<td class="col-data summary-stars"></td>` }}
     {{- else if eq $col "ci" -}}{{ $footRow = $footRow | append `<td class="col-ci"></td><td class="col-ci"></td>` }}
-    {{- else if eq $col "installs" -}}{{ $footRow = $footRow | append (strings.Repeat 5 `<td class="col-installs"></td>`) }}
+    {{- else if eq $col "installs" -}}{{ $footRow = $footRow | append `<td class="col-installs" data-channel="pypi"></td><td class="col-installs" data-channel="conda"></td><td class="col-installs" data-channel="homebrew"></td><td class="col-installs"></td><td class="col-installs"></td>` }}
     {{- else if eq $col "openssf" -}}{{ $footRow = $footRow | append `<td class="col-openssf"></td><td class="col-openssf"></td>` }}
     {{- else -}}{{ $footRow = $footRow | append `<td class="col-data"></td>` }}
     {{- end -}}

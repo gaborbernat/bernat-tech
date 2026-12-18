@@ -63,11 +63,10 @@ function initProjectTables() {
   };
   document.querySelectorAll(".relative-time[data-timestamp]").forEach(updateRelativeTime);
 
-  // each view other than the overview swaps the data columns for its badge columns (installs-view, ci-view,
-  // openssf-view); the choice lives in the URL (?view=ci) so it survives reload and is shareable, and the older
-  // ?ci=1 links still work
+  // each view other than the overview swaps the data columns for its badge columns (ci-view, openssf-view); the
+  // choice lives in the URL (?view=ci) so it survives reload and is shareable, and the older ?ci=1 links still work
   // a native <select> cannot show icons in its options, so the picker is a button plus a listbox
-  var views = ["installs", "ci", "openssf"];
+  var views = ["ci", "openssf"];
   var picker = document.getElementById("view-select");
   if (picker) {
     var pickerButton = picker.querySelector(".view-select-button");
@@ -163,6 +162,34 @@ function initProjectTables() {
     });
   }
 
+  // the Downloads header carries a toggle that trades the other data columns for one per ecosystem; like the
+  // view, the choice lives in the URL (?breakdown=1)
+  document.querySelectorAll(".dl-breakdown-toggle").forEach(function (button) {
+    var table = button.closest("table");
+    var setBreakdown = function (on) {
+      table.classList.toggle("dl-breakdown", on);
+      button.setAttribute("aria-expanded", on ? "true" : "false");
+      button.title = (on ? "Hide" : "Show") + " downloads per ecosystem";
+    };
+    setBreakdown(new URLSearchParams(location.search).get("breakdown") === "1");
+    button.addEventListener("click", function (event) {
+      event.stopPropagation(); // the header around the button sorts on click
+      var on = !table.classList.contains("dl-breakdown");
+      setBreakdown(on);
+      var next = new URLSearchParams(location.search);
+      if (on) {
+        next.set("breakdown", "1");
+      } else {
+        next.delete("breakdown");
+      }
+      var qs = next.toString();
+      history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    });
+    button.addEventListener("keydown", function (event) {
+      event.stopPropagation(); // or Enter would reach the header's own key handler and sort instead
+    });
+  });
+
   document.querySelectorAll(".project-table th[data-sort]").forEach(function (th) {
     th.tabIndex = 0;
     th.addEventListener("keydown", function (event) {
@@ -232,6 +259,10 @@ function initProjectTables() {
     if (dlCell) {
       dlCell.innerHTML = '<span class="badge badge-green">' + sum("td.dl-cell", "monthly") + "/mo</span>";
     }
+    row.querySelectorAll("td[data-channel]").forEach(function (cell) {
+      var total = sum("td.ch-" + cell.dataset.channel, "value");
+      cell.innerHTML = '<span class="badge badge-green">' + total + "/mo</span>";
+    });
     var starCell = row.querySelector(".summary-stars");
     if (starCell) {
       starCell.innerHTML = '<span class="badge badge-yellow">' + sum("td.star-cell", "value") + "</span>";

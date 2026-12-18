@@ -91,14 +91,38 @@ table.project-table .col-ci,
 table.project-table .col-openssf {
   display: none;
 }
-/* a table with no install columns (the maintenance one) keeps its data columns rather than going blank */
-table.project-table.installs-view:has(.col-installs) .col-data,
 table.project-table.ci-view .col-data,
 table.project-table.openssf-view .col-data {
   display: none;
 }
-table.project-table.installs-view .col-installs {
+/* the breakdown trades the other data columns for one per ecosystem and keeps the total beside them */
+table.project-table.dl-breakdown .col-data:not(.col-downloads) {
+  display: none;
+}
+table.project-table.dl-breakdown .col-installs {
   display: table-cell;
+}
+table.project-table.ci-view .col-installs,
+table.project-table.openssf-view .col-installs {
+  display: none;
+}
+.dl-breakdown-toggle {
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.7em;
+  margin-left: 6px;
+  padding: 1px 5px;
+  opacity: 0.65;
+  vertical-align: middle;
+}
+.dl-breakdown-toggle:hover {
+  opacity: 1;
+}
+table.project-table.dl-breakdown .dl-breakdown-toggle i {
+  transform: rotate(180deg);
 }
 table.project-table.ci-view .col-ci {
   display: table-cell;
@@ -436,7 +460,7 @@ table.project-table td:has(.has-tip:hover) {
   margin-left: 6px;
   cursor: help;
 }
-/* the badge sits near the table's left edge, so a centred tip would run off-screen; anchor it left and wrap */
+/* the tip is a full sentence, so a centred one would run off-screen; anchor it to the badge's left and wrap */
 .rank-badge > .tip {
   left: 0;
   transform: none;
@@ -444,6 +468,11 @@ table.project-table td:has(.has-tip:hover) {
   width: max-content;
   max-width: min(28em, 80vw);
   line-height: 1.4;
+}
+/* the ecosystem columns sit at the right edge instead, so their tips grow leftwards */
+td.col-installs .rank-badge > .tip {
+  left: auto;
+  right: 0;
 }
 table.project-table tr.co-maintained {
   opacity: 0.55;
@@ -469,14 +498,8 @@ table.project-table tr.co-maintained {
   background-color: currentColor;
   mask: var(--si) center / contain no-repeat;
 }
-.si-anaconda {
-  --si: url("/img/icons/anaconda.svg");
-}
 .si-c {
   --si: url("/img/icons/c.svg");
-}
-.si-debian {
-  --si: url("/img/icons/debian.svg");
 }
 .si-gnome {
   --si: url("/img/icons/gnome.svg");
