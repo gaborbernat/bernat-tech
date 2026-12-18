@@ -203,6 +203,12 @@ primary:
     lang: python
     kind: cli,plugin
     ci: check
+  - name: ha-route-timeline
+    org: gaborbernat
+    lang: python,typescript
+    kind: plugin
+    ci: check
+    pypi: "false"
   - name: PyVenvManage
     org: tox-dev
     label: PyVenv Manage 2
