@@ -454,6 +454,39 @@ table.project-table tr.co-maintained {
 .pkg-type > i {
   opacity: 0.6;
 }
+/* logos Font Awesome Free lacks, from Simple Icons: a mask keeps them an <i> tinted by currentColor like the fa- glyphs */
+.si {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  background-color: currentColor;
+  mask: var(--si) center / contain no-repeat;
+}
+.si-c {
+  --si: url("/img/icons/c.svg");
+}
+.si-gnome {
+  --si: url("/img/icons/gnome.svg");
+}
+.si-gnubash {
+  --si: url("/img/icons/gnubash.svg");
+}
+.si-homeassistant {
+  --si: url("/img/icons/homeassistant.svg");
+}
+.si-intellijidea {
+  --si: url("/img/icons/intellijidea.svg");
+}
+.si-kotlin {
+  --si: url("/img/icons/kotlin.svg");
+}
+.si-precommit {
+  --si: url("/img/icons/precommit.svg");
+}
+.si-typescript {
+  --si: url("/img/icons/typescript.svg");
+}
 table.project-table img {
   margin: 0 1.5px;
   display: inline;

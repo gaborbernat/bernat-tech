@@ -39,10 +39,10 @@
 {{/* lang and kind are independent axes — what it is written in, and what it is to whoever installs it.
      Each drives its own filter bar in project-table.js through the data-filter-* attributes below, so
      "Rust" and "Pre-commit hook" can be asked for together rather than as one flat list. */}}
-{{ $langIcons := dict "python" "fab fa-python" "rust" "fab fa-rust" "c" "fas fa-microchip" "kotlin" "fab fa-java" "swift" "fab fa-swift" "tex" "fas fa-book" "shell" "fas fa-scroll" "typescript" "fas fa-code" }}
+{{ $langIcons := dict "python" "fab fa-python" "rust" "fab fa-rust" "c" "si si-c" "kotlin" "si si-kotlin" "swift" "fab fa-swift" "tex" "fas fa-book" "shell" "si si-gnubash" "typescript" "si si-typescript" }}
 {{ $langLabels := dict "python" "Python" "rust" "Rust" "c" "C" "kotlin" "Kotlin" "swift" "Swift" "tex" "TeX" "shell" "Shell" "typescript" "TypeScript" }}
-{{ $kindIcons := dict "library" "fas fa-cube" "cli" "fas fa-terminal" "plugin" "fas fa-plug" "pre-commit" "fab fa-git-alt" "action" "fas fa-bolt" "jetbrains" "fas fa-lightbulb" "monorepo" "fas fa-layer-group" "service" "fas fa-server" "app" "fas fa-desktop" "document" "fas fa-file-lines" "site" "fas fa-globe" "config" "fas fa-gear" "gnome-extension" "fas fa-puzzle-piece" }}
-{{ $kindLabels := dict "library" "Library" "cli" "Command-line tool" "plugin" "Plugin" "pre-commit" "Pre-commit hook" "action" "GitHub Action" "jetbrains" "JetBrains plugin" "monorepo" "Monorepo" "service" "Service" "app" "Desktop app" "document" "Document" "site" "Website" "config" "Configuration" "gnome-extension" "GNOME Shell extension" }}
+{{ $kindIcons := dict "library" "fas fa-cube" "cli" "fas fa-terminal" "plugin" "fas fa-plug" "pre-commit" "si si-precommit" "action" "fab fa-github" "jetbrains" "si si-intellijidea" "monorepo" "fas fa-layer-group" "service" "fas fa-server" "app" "fas fa-desktop" "document" "fas fa-file-lines" "site" "fas fa-globe" "config" "fas fa-gear" "gnome-extension" "si si-gnome" "home-assistant" "si si-homeassistant" }}
+{{ $kindLabels := dict "library" "Library" "cli" "Command-line tool" "plugin" "Plugin" "pre-commit" "Pre-commit hook" "action" "GitHub Action" "jetbrains" "JetBrains plugin" "monorepo" "Monorepo" "service" "Service" "app" "Desktop app" "document" "Document" "site" "Website" "config" "Configuration" "gnome-extension" "GNOME Shell extension" "home-assistant" "Home Assistant integration" }}
 
 {{ $langs := slice }}{{ range split (or $p.lang "") "," }}{{ with trim . " " }}{{ $langs = $langs | append . }}{{ end }}{{ end }}
 {{ $kinds := slice }}{{ range split (or $p.kind "") "," }}{{ with trim . " " }}{{ $kinds = $kinds | append . }}{{ end }}{{ end }}
@@ -76,7 +76,7 @@
         {{- $position := replace (lang.FormatNumber 0 .position) "," "_" -}}
         {{- $of := replace (lang.FormatNumber 0 .of) "," "_" -}}
         {{- $asOf := (time .as_of).Format "2006-01-02" -}}
-        {{- $icon := index (dict "pypi" "fab fa-python" "jetbrains" "fas fa-lightbulb" "homebrew" "fas fa-beer-mug-empty") $source -}}
+        {{- $icon := index (dict "pypi" "fab fa-python" "jetbrains" "si si-intellijidea" "homebrew" "fas fa-beer-mug-empty") $source -}}
         {{- $tip := printf "#%s of the %s most downloaded PyPI packages over 30 days (hugovk/top-pypi-packages, %s)" $position $of $asOf -}}
         {{- if eq $source "jetbrains" -}}
           {{- $tip = printf "#%s JetBrains Marketplace plugin by all-time downloads (as of %s)" $position $asOf -}}

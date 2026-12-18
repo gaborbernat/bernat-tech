@@ -206,7 +206,7 @@ primary:
   - name: ha-route-timeline
     org: gaborbernat
     lang: python,typescript
-    kind: plugin
+    kind: home-assistant
     ci: check
     pypi: "false"
   - name: PyVenvManage
