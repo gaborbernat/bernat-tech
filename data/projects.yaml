@@ -5,12 +5,16 @@ primary:
     kind: library
     ci: check
     bestpractices-id: "16249"
+    debian: python3-platformdirs
+    arch: python-platformdirs
   - name: filelock
     org: tox-dev
     lang: python
     kind: library
     ci: check
     bestpractices-id: "16250"
+    debian: python3-filelock
+    arch: python-filelock
   - name: virtualenv
     org: pypa
     lang: python
@@ -18,6 +22,8 @@ primary:
     ci: check
     homebrew: virtualenv
     bestpractices-id: "14689"
+    debian: python3-virtualenv
+    arch: python-virtualenv
   - name: get-virtualenv
     org: pypa
     lang: python
@@ -32,18 +38,24 @@ primary:
     ci: check
     homebrew: tox
     bestpractices-id: "16248"
+    debian: tox
+    arch: python-tox
   - name: pyproject-api
     org: tox-dev
     lang: python
     kind: library
     ci: check
     bestpractices-id: "16251"
+    debian: python3-pyproject-api
+    arch: python-pyproject-api
   - name: pytest-env
     org: pytest-dev
     lang: python
     kind: plugin
     ci: check
     bestpractices-id: "16274"
+    debian: python3-pytest-env
+    arch: python-pytest-env
   - name: pipdeptree
     org: tox-dev
     lang: python,rust
@@ -51,12 +63,16 @@ primary:
     ci: check
     homebrew: pipdeptree
     bestpractices-id: "16252"
+    debian: python3-pipdeptree
+    arch: pipdeptree
   - name: sphinx-autodoc-typehints
     org: tox-dev
     lang: python
     kind: plugin
     ci: check
     bestpractices-id: "16253"
+    debian: python3-sphinx-autodoc-typehints
+    arch: python-sphinx-autodoc-typehints
   - name: pre-commit-uv
     org: tox-dev
     lang: python
@@ -75,6 +91,7 @@ primary:
     kind: plugin
     ci: check
     bestpractices-id: "16256"
+    debian: tox-uv
   - name: toml-fmt
     org: tox-dev
     kind: monorepo
@@ -131,12 +148,16 @@ primary:
     kind: plugin
     ci: check
     bestpractices-id: "16261"
+    debian: python3-sphinx-argparse-cli
+    arch: python-sphinx-argparse-cli
   - name: python-discovery
     org: tox-dev
     lang: python
     kind: library
     ci: check
     bestpractices-id: "16262"
+    debian: python3-discovery
+    arch: python-python-discovery
   - name: devpi-process
     org: tox-dev
     lang: python
@@ -149,6 +170,7 @@ primary:
     kind: cli,pre-commit
     ci: check
     bestpractices-id: "16264"
+    debian: tox-ini-fmt
   - name: bump-deps-index
     org: gaborbernat
     lang: python
@@ -203,6 +225,7 @@ primary:
     lang: python
     kind: cli,plugin
     ci: check
+    debian: python3-python-sbom
   - name: ha-route-timeline
     org: gaborbernat
     lang: python,typescript
@@ -237,6 +260,9 @@ primary:
     kind: cli,library
     ci: test.yml
     homebrew: python-build
+    conda: python-build
+    debian: python3-build
+    arch: python-build
   - name: pipx
     org: pypa
     lang: python
@@ -244,6 +270,8 @@ primary:
     ci: tests.yml
     homebrew: pipx
     bestpractices-id: "16273"
+    debian: pipx
+    arch: python-pipx
   - name: quotaline
     org: quotaline
     label: Quotaline

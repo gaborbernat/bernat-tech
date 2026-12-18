@@ -63,10 +63,11 @@ function initProjectTables() {
   };
   document.querySelectorAll(".relative-time[data-timestamp]").forEach(updateRelativeTime);
 
-  // each view other than the overview swaps the data columns for its badge columns (ci-view, openssf-view); the
-  // choice lives in the URL (?view=ci) so it survives reload and is shareable, and the older ?ci=1 links still work
+  // each view other than the overview swaps the data columns for its badge columns (installs-view, ci-view,
+  // openssf-view); the choice lives in the URL (?view=ci) so it survives reload and is shareable, and the older
+  // ?ci=1 links still work
   // a native <select> cannot show icons in its options, so the picker is a button plus a listbox
-  var views = ["ci", "openssf"];
+  var views = ["installs", "ci", "openssf"];
   var picker = document.getElementById("view-select");
   if (picker) {
     var pickerButton = picker.querySelector(".view-select-button");

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["pyyaml>=6", "rich>=13", "tenacity>=9"]
+# dependencies = ["duckdb>=1.4", "pyyaml>=6", "rich>=13", "tenacity>=9"]
 # ///
 """Refresh project stats for Hugo.
 
@@ -24,20 +24,28 @@ failed rank fetch keeps the prior rank and does not hold back fetched_at.
 
 Home Assistant publishes how many installations run each custom integration, counting only those that opted into
 analytics. That one feed gives both the install count and, ordered by it, the rank.
+
+PyPI is one of several ways a package gets installed, so the other channels that publish numbers ride along: conda
+(Anaconda's monthly download dataset, which also ranks), Homebrew, Debian's popularity contest (ranked too) and Arch's
+pkgstats, plus which installers pull the PyPI downloads. The conda and Debian files run to megabytes, so those feeds
+and the per-project ones load at most once a day.
 """
 
-# CLI progress uses stdout; get() callers use fixed HTTPS hosts.
-# ruff: file-ignore[print,suspicious-url-open-usage]
+# CLI progress uses stdout; get() callers use fixed HTTPS hosts; the SQL query interpolates names from projects.yaml.
+# ruff: file-ignore[print,suspicious-url-open-usage,hardcoded-sql-expression]
 
 from __future__ import annotations
 
 import contextlib
+import gzip
 import json
 import os
 import re
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -47,13 +55,14 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+import duckdb
 import tenacity
 import yaml
 from rich.console import Console
 from rich.table import Table
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
 type Json = dict[str, Json] | list[Json] | str | int | float | bool | None
 type Attempt = Callable[[str, Callable[[], Json]], Json]
@@ -81,6 +90,13 @@ _RANK_EVERY: Final = timedelta(days=1)  # JetBrains costs ~14 requests per rank;
 _PYPI_TOP: Final = "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json"
 _BREW_TOP: Final = "https://formulae.brew.sh/api/analytics/install-on-request/30d.json"
 _HA_CUSTOM: Final = "https://analytics.home-assistant.io/custom_integrations.json"
+_CONDA_MONTHLY: Final = "https://anaconda-package-data.s3.amazonaws.com/conda/monthly/{:%Y/%Y-%m}.parquet"
+_CONDA_LAG: Final = 4  # months to look back for the newest file; a month publishes four to seven weeks after it ends
+_DEBIAN_POPCON: Final = "https://popcon.debian.org/by_inst.gz"
+_POPCON_ROW: Final = re.compile(r"^(\d+)\s+(\S+)\s+(\d+)\s", re.MULTILINE)  # rank, package, installs
+_PYPI_INSTALLERS: Final = "https://sql-clickhouse.clickhouse.com/?user=demo"  # ClickHouse's public PyPI dataset
+_INSTALLERS_SHOWN: Final = 3
+_CHANNELS_EVERY: Final = timedelta(days=1)
 _OPENSSF_EVERY: Final = timedelta(days=1)
 _WORKFLOWS_QUERY: Final = """
 query($owner: String!, $repo: String!) {
@@ -122,6 +138,15 @@ class Board:
     counts: dict[str, int] = field(default_factory=dict)  # the figure behind each position, when the table shows it
 
 
+@dataclass(frozen=True)
+class Feeds:
+    """What a run loads once and shares across every project."""
+
+    boards: dict[str, Board]
+    installers: dict[str, list[Json]]  # by PyPI project, see Stats.pypi_installers
+    daily: bool  # every once-a-day feed loaded this run, so a record may stamp channels_as_of
+
+
 @dataclass
 class Stats:
     """The cached values shown for a project."""
@@ -143,7 +168,13 @@ class Stats:
     jb_version: str = ""
     jb_release_unix: int = 0
     ha_installs: int = 0
-    ranks: dict[str, Rank] = field(default_factory=dict)  # keyed by source: pypi, homebrew, jetbrains, home-assistant
+    conda_downloads: int = 0  # conda-forge plus Anaconda's default channel, over the newest published month
+    brew_installs: int = 0  # installs on request over 30 days
+    debian_installs: int = 0  # machines reporting the package to Debian's popularity contest
+    arch_share: float | None = None  # percent of the systems reporting to Arch's pkgstats that have it
+    pypi_installers: list[Json] = field(default_factory=list)  # [installer, percent of 30-day downloads], largest first
+    channels_as_of: str = ""  # when the once-a-day feeds last applied
+    ranks: dict[str, Rank] = field(default_factory=dict)  # keyed by source: pypi, conda, homebrew, debian, ...
     scorecard_score: float | None = None  # OpenSSF Scorecard, 0-10
     bestpractices_tiered: int | None = None  # OpenSSF Best Practices tiered percentage: 0-99, then 100/200/300
     openssf_as_of: str = ""
@@ -155,9 +186,9 @@ def main() -> None:
     projects: dict[str, list[dict[str, str]]] = yaml.safe_load(_SRC.read_text())
     listing = [project for group in _GROUPS for project in (projects.get(group) or [])]
     listing.sort(key=baseline_fetched_at)  # stalest (and never-fetched) first, so they win the rate-limit budget
-    boards = load_boards()
+    feeds = load_feeds(listing)
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(partial(stats_for, boards=boards), listing))
+        results = list(pool.map(partial(stats_for, feeds=feeds), listing))
     stats = {keyed(project): asdict(record) for project, (record, _) in zip(listing, results, strict=True)}
     render_summary(listing, results)
     _OUT.write_text(json.dumps(stats, indent=2, sort_keys=True) + "\n")
@@ -168,12 +199,25 @@ def main() -> None:
         raise SystemExit(1)
 
 
-def load_boards() -> dict[str, Board]:
+def load_feeds(listing: list[dict[str, str]]) -> Feeds:
+    boards = load_boards((("pypi", pypi_board), ("homebrew", homebrew_board), ("home-assistant", home_assistant_board)))
+    if not any(channels_due(as_text(dig(_BASELINE.get(keyed(project)), "channels_as_of"))) for project in listing):
+        return Feeds(boards, {}, daily=False)
+    daily = load_boards((("conda", conda_board), ("debian", debian_board)))
+    try:
+        installers = pypi_installers(normalize(project["name"]) for project in listing if on_pypi(project))
+    except _FETCH_ERRORS as exc:
+        print(f"prefetch: PyPI installer split unavailable, keeping prior shares: {exc}")
+        installers = {}
+    return Feeds(boards | daily, installers, daily={"conda", "debian"} <= daily.keys() and bool(installers))
+
+
+def load_boards(loaders: Iterable[tuple[str, Callable[[], Board]]]) -> dict[str, Board]:
     boards: dict[str, Board] = {}
-    for source, load in (("pypi", pypi_board), ("homebrew", homebrew_board), ("home-assistant", home_assistant_board)):
+    for source, load in loaders:
         try:
             board = load()
-        except _FETCH_ERRORS as exc:
+        except (*_FETCH_ERRORS, duckdb.Error) as exc:
             print(f"prefetch: {source} ranking unavailable, keeping prior ranks: {exc}")
             continue
         if board.positions:  # an empty list means the format changed; dropping every rank would be wrong
@@ -198,21 +242,89 @@ def homebrew_board() -> Board:
         positions={as_text(dig(item, "formula")): as_int(dig(item, "number")) for item in items},
         of=len(items),  # total_items overstates what the list holds
         as_of=as_text(dig(data, "end_date")),
+        counts={
+            as_text(dig(item, "formula")): int(as_text(dig(item, "count")).replace(",", "") or 0) for item in items
+        },
     )
 
 
 def home_assistant_board() -> Board:
     counts = {domain: as_int(dig(entry, "total")) for domain, entry in as_dict(get(_HA_CUSTOM)).items()}
-    # thousands of domains tie on a handful of installs, so each ranks one past everything strictly above it
+    return Board(positions=ranked(counts), of=len(counts), as_of=_STAMP, counts=counts)
+
+
+def conda_board() -> Board:
+    month, parquet = newest_conda_month()
+    with tempfile.NamedTemporaryFile(suffix=".parquet") as file:
+        file.write(parquet)
+        file.flush()
+        counts: dict[str, int] = dict(
+            duckdb.execute(
+                "SELECT pkg_name, sum(counts)::BIGINT FROM read_parquet(?) "
+                "WHERE data_source IN ('conda-forge', 'anaconda') GROUP BY pkg_name",
+                [file.name],
+            ).fetchall()
+        )
+    return Board(positions=ranked(counts), of=len(counts), as_of=month, counts=counts)
+
+
+def newest_conda_month() -> tuple[str, bytes]:
+    month = _NOW.replace(day=1)
+    for _ in range(_CONDA_LAG):
+        month = (month - timedelta(days=1)).replace(day=1)
+        try:
+            return f"{month:%Y-%m-%d}", fetch(_CONDA_MONTHLY.format(month))
+        except urllib.error.HTTPError as exc:
+            if exc.code != HTTPStatus.NOT_FOUND:
+                raise
+    reason = f"no conda download file for the last {_CONDA_LAG} months"
+    raise urllib.error.URLError(reason)
+
+
+def debian_board() -> Board:
+    listing = gzip.decompress(fetch(_DEBIAN_POPCON)).decode(errors="replace")
+    rows = [row for row in _POPCON_ROW.findall(listing) if row[1] != "Total"]  # the last line sums every column
+    return Board(
+        positions={name: int(rank) for rank, name, _ in rows},
+        of=len(rows),
+        as_of=_STAMP,
+        counts={name: int(installs) for _, name, installs in rows},
+    )
+
+
+def ranked(counts: dict[str, int]) -> dict[str, int]:
+    # thousands of entries tie on a handful of installs, so each ranks one past everything strictly above it
     first: dict[int, int] = {}
     for index, total in enumerate(sorted(counts.values(), reverse=True), 1):
         first.setdefault(total, index)
-    return Board(
-        positions={domain: first[total] for domain, total in counts.items()},
-        of=len(counts),
-        as_of=_STAMP,
-        counts=counts,
+    return {name: first[total] for name, total in counts.items()}
+
+
+def pypi_installers(projects: Iterable[str]) -> dict[str, list[Json]]:
+    names = ", ".join(f"'{name}'" for name in projects)
+    query = (
+        "SELECT project, installer, sum(count) FROM pypi.pypi_downloads_per_day_by_version_by_installer_by_type "
+        f"WHERE project IN ({names}) AND date > today() - 30 GROUP BY project, installer FORMAT JSONCompact"
     )
+    downloads: defaultdict[str, dict[str, int]] = defaultdict(dict)
+    for row in as_list(dig(get(_PYPI_INSTALLERS, data=query.encode()), "data")):
+        match row:
+            case [str() as project, str() as installer, str() as count] if count.isdigit():  # 64-bit sums come quoted
+                downloads[project][installer] = int(count)
+    shares: dict[str, list[Json]] = {}
+    for project, by_installer in downloads.items():
+        total = sum(by_installer.values())  # downloads with no user agent count here but are not listed
+        named = sorted(((count, installer) for installer, count in by_installer.items() if installer), reverse=True)
+        shares[project] = [[installer, round(100 * count / total, 1)] for count, installer in named[:_INSTALLERS_SHOWN]]
+    return shares
+
+
+def channels_due(as_of: str) -> bool:
+    return not as_of or datetime.fromisoformat(as_of) < _NOW - _CHANNELS_EVERY
+
+
+def on_pypi(project: dict[str, str]) -> bool:
+    return (project.get("pypi") or "") != "false"
 
 
 def normalize(name: str) -> str:
@@ -275,7 +387,7 @@ def kinds_of(project: dict[str, str]) -> list[str]:
 
 
 def tracked_field(project: dict[str, str]) -> str:
-    if (project.get("pypi") or "") != "false":
+    if on_pypi(project):
         return "pypi_downloads"
     if project.get("jetbrains-id"):
         return "jb_downloads"
@@ -310,10 +422,10 @@ def delta_cell(previous: int, current: int) -> str:
     return f"[dim]{text}[/dim]"
 
 
-def stats_for(project: dict[str, str], boards: dict[str, Board]) -> tuple[Stats, list[str]]:
+def stats_for(project: dict[str, str], feeds: Feeds) -> tuple[Stats, list[str]]:
     org, name = project["org"], project["name"]
     repo = project.get("repo") or name
-    show_pypi = (project.get("pypi") or "") != "false"
+    show_pypi = on_pypi(project)
     no_release = (project.get("no-release") or "") == "true"  # never cuts releases: skip the always-404 lookup
     jetbrains_id = project.get("jetbrains-id")
     kinds = kinds_of(project)
@@ -342,7 +454,8 @@ def stats_for(project: dict[str, str], boards: dict[str, Board]) -> tuple[Stats,
     if jetbrains_id:
         collect_jetbrains(record, jetbrains_id, attempt)
 
-    collect_ranks(record, project, boards, errors)
+    collect_ranks(record, project, feeds.boards, errors)
+    collect_daily(record, project, feeds, errors)
     if openssf_due(record):
         collect_openssf(record, org, repo, project.get("bestpractices-id"), errors)
 
@@ -370,6 +483,12 @@ def from_baseline(data: Json) -> Stats:
         jb_version=as_text(dig(data, "jb_version")),
         jb_release_unix=as_int(dig(data, "jb_release_unix")),
         ha_installs=as_int(dig(data, "ha_installs")),
+        conda_downloads=as_int(dig(data, "conda_downloads")),
+        brew_installs=as_int(dig(data, "brew_installs")),
+        debian_installs=as_int(dig(data, "debian_installs")),
+        arch_share=as_number(dig(data, "arch_share")),
+        pypi_installers=as_list(dig(data, "pypi_installers")),
+        channels_as_of=as_text(dig(data, "channels_as_of")),
         ranks={
             source: Rank(
                 position=as_int(dig(entry, "position")),
@@ -536,10 +655,20 @@ def collect_jetbrains(record: Stats, plugin_id: str, attempt: Attempt) -> None:
 
 
 def collect_ranks(record: Stats, project: dict[str, str], boards: dict[str, Board], errors: list[str]) -> None:
-    if (project.get("pypi") or "") != "false" and (board := boards.get("pypi")):
+    if on_pypi(project) and (board := boards.get("pypi")):
         place(record, "pypi", board, normalize(project["name"]))
+    # conda-forge mostly reuses the PyPI name, so only the exceptions (build is python-build) need spelling out
+    if (package := project.get("conda") or (on_pypi(project) and normalize(project["name"]))) and (
+        board := boards.get("conda")
+    ):
+        place(record, "conda", board, package)
+        record.conda_downloads = board.counts.get(package, 0)
     if (formula := project.get("homebrew")) and (board := boards.get("homebrew")):
         place(record, "homebrew", board, formula)
+        record.brew_installs = board.counts.get(formula, 0)
+    if (package := project.get("debian")) and (board := boards.get("debian")):
+        place(record, "debian", board, package)
+        record.debian_installs = board.counts.get(package, 0)
     if (domain := project.get("home-assistant")) and (board := boards.get("home-assistant")):
         place(record, "home-assistant", board, domain)
         record.ha_installs = board.counts.get(domain, 0)
@@ -571,6 +700,25 @@ def collect_openssf(record: Stats, org: str, repo: str, bestpractices_id: str | 
     record.scorecard_score = as_number(dig(scorecard, "score"))
     record.bestpractices_tiered = as_optional_int(dig(bestpractices, "tiered_percentage"))
     record.openssf_as_of = _STAMP
+
+
+def collect_daily(record: Stats, project: dict[str, str], feeds: Feeds, errors: list[str]) -> None:
+    if on_pypi(project) and (installers := feeds.installers.get(normalize(project["name"]))):
+        record.pypi_installers = installers
+    if (package := project.get("arch")) and channels_due(record.channels_as_of):
+        collect_arch(record, package, errors)
+    if feeds.daily:
+        record.channels_as_of = _STAMP
+
+
+def collect_arch(record: Stats, package: str, errors: list[str]) -> None:
+    # outside attempt(): a missed share must not hold back fetched_at, the prior one stays until the next day
+    try:
+        stats = get(f"https://pkgstats.archlinux.de/api/packages/{package}")
+    except _FETCH_ERRORS as exc:
+        errors.append(f"arch: {exc}")
+        return
+    record.arch_share = as_number(dig(stats, "popularity"))
 
 
 def place(record: Stats, source: str, board: Board, key: str) -> None:
@@ -663,10 +811,14 @@ def _log_retry(state: tenacity.RetryCallState) -> None:
     before_sleep=_log_retry,
     reraise=True,
 )
-def get(url: str, headers: dict[str, str] | None = None, *, data: bytes | None = None) -> Json:
+def fetch(url: str, headers: dict[str, str] | None = None, *, data: bytes | None = None) -> bytes:
     request = urllib.request.Request(url, data=data, headers={"User-Agent": "bernat-tech-prefetch", **(headers or {})})
     with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+        return response.read()
+
+
+def get(url: str, headers: dict[str, str] | None = None, *, data: bytes | None = None) -> Json:
+    return json.loads(fetch(url, headers, data=data))
 
 
 def dig(value: Json, *keys: str) -> Json:

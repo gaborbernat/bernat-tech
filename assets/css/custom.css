@@ -86,13 +86,19 @@ table.project-table tfoot tr.summary-row td {
 table.project-table tfoot tr.summary-row td.summary-label {
   text-align: right;
 }
+table.project-table .col-installs,
 table.project-table .col-ci,
 table.project-table .col-openssf {
   display: none;
 }
+/* a table with no install columns (the maintenance one) keeps its data columns rather than going blank */
+table.project-table.installs-view:has(.col-installs) .col-data,
 table.project-table.ci-view .col-data,
 table.project-table.openssf-view .col-data {
   display: none;
+}
+table.project-table.installs-view .col-installs {
+  display: table-cell;
 }
 table.project-table.ci-view .col-ci {
   display: table-cell;
@@ -463,8 +469,14 @@ table.project-table tr.co-maintained {
   background-color: currentColor;
   mask: var(--si) center / contain no-repeat;
 }
+.si-anaconda {
+  --si: url("/img/icons/anaconda.svg");
+}
 .si-c {
   --si: url("/img/icons/c.svg");
+}
+.si-debian {
+  --si: url("/img/icons/debian.svg");
 }
 .si-gnome {
   --si: url("/img/icons/gnome.svg");
