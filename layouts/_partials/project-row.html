@@ -27,6 +27,7 @@
 {{ $ghDownloadLabel := or $d.gh_download_label "total" }}
 {{ $ghaUsageCount := int (or $d.gha_usage_count 0) }}
 {{ $jbDownloads := int (or $d.jb_downloads 0) }}
+{{ $haInstalls := int (or $d.ha_installs 0) }}
 {{ $jbVersion := or $d.jb_version "" }}
 {{ $jbReleaseUnix := int (or $d.jb_release_unix 0) }}
 {{ $stars := int (or $d.stars 0) }}
@@ -70,18 +71,20 @@
     {{- else -}}
       <a href="https://github.com/{{ $org }}/{{ $repo }}">{{ $label }}</a>
     {{- end -}}
-    {{- range slice "pypi" "jetbrains" "homebrew" -}}
+    {{- range slice "pypi" "jetbrains" "homebrew" "home-assistant" -}}
       {{- $source := . -}}
       {{- with index (or $d.ranks dict) $source -}}
         {{- $position := replace (lang.FormatNumber 0 .position) "," "_" -}}
         {{- $of := replace (lang.FormatNumber 0 .of) "," "_" -}}
         {{- $asOf := (time .as_of).Format "2006-01-02" -}}
-        {{- $icon := index (dict "pypi" "fab fa-python" "jetbrains" "si si-intellijidea" "homebrew" "fas fa-beer-mug-empty") $source -}}
+        {{- $icon := index (dict "pypi" "fab fa-python" "jetbrains" "si si-intellijidea" "homebrew" "fas fa-beer-mug-empty" "home-assistant" "si si-homeassistant") $source -}}
         {{- $tip := printf "#%s of the %s most downloaded PyPI packages over 30 days (hugovk/top-pypi-packages, %s)" $position $of $asOf -}}
         {{- if eq $source "jetbrains" -}}
           {{- $tip = printf "#%s JetBrains Marketplace plugin by all-time downloads (as of %s)" $position $asOf -}}
         {{- else if eq $source "homebrew" -}}
           {{- $tip = printf "#%s of %s Homebrew formulae by installs on request over 30 days (formulae.brew.sh, %s)" $position $of $asOf -}}
+        {{- else if eq $source "home-assistant" -}}
+          {{- $tip = printf "#%s of %s Home Assistant custom integrations by installations sharing analytics (analytics.home-assistant.io, %s)" $position $of $asOf -}}
         {{- end -}}
         <span class="badge badge-gray has-tip rank-badge"><i class="{{ $icon }}"></i> #{{ $position }}<span class="tip">{{ $tip }}</span></span>
       {{- end -}}
@@ -133,6 +136,9 @@
       {{- $monthly := 0 -}}
       {{- if $showPypi -}}{{ $monthly = $pypiDownloads -}}{{- end -}}
   <td class="dl-cell col-data" data-value="{{ $sortValue }}" data-monthly="{{ $monthly }}">
+      {{- if gt $haInstalls 0 -}}
+        <a href="https://analytics.home-assistant.io/custom_integrations.json"><span class="badge badge-green">{{ replace (lang.FormatNumber 0 $haInstalls) "," "_" }} installs</span></a>{{ " " }}
+      {{- end -}}
       {{- if gt $downloads 0 -}}
         {{- if $showPypi -}}
         <a href="https://pepy.tech/projects/{{ $name }}"><span class="badge badge-green">{{ $formatted }}/mo</span></a>

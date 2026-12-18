@@ -21,6 +21,9 @@ bestpractices.dev throttles hard. Like ranks, a failed fetch keeps the prior sco
 Popularity ranks ride along: PyPI and Homebrew publish a ranked list each, loaded once per run, while JetBrains has
 none, so its rank comes from a binary search over the marketplace's download-sorted listing, at most once a day. A
 failed rank fetch keeps the prior rank and does not hold back fetched_at.
+
+Home Assistant publishes how many installations run each custom integration, counting only those that opted into
+analytics. That one feed gives both the install count and, ordered by it, the rank.
 """
 
 # CLI progress uses stdout; get() callers use fixed HTTPS hosts.
@@ -77,6 +80,7 @@ _STALE_AFTER: Final = timedelta(days=3)  # a record unrefreshed this long fails 
 _RANK_EVERY: Final = timedelta(days=1)  # JetBrains costs ~14 requests per rank; neighbours sit days of downloads apart
 _PYPI_TOP: Final = "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json"
 _BREW_TOP: Final = "https://formulae.brew.sh/api/analytics/install-on-request/30d.json"
+_HA_CUSTOM: Final = "https://analytics.home-assistant.io/custom_integrations.json"
 _OPENSSF_EVERY: Final = timedelta(days=1)
 _WORKFLOWS_QUERY: Final = """
 query($owner: String!, $repo: String!) {
@@ -115,6 +119,7 @@ class Board:
     positions: dict[str, int]
     of: int
     as_of: str
+    counts: dict[str, int] = field(default_factory=dict)  # the figure behind each position, when the table shows it
 
 
 @dataclass
@@ -137,7 +142,8 @@ class Stats:
     jb_downloads: int = 0
     jb_version: str = ""
     jb_release_unix: int = 0
-    ranks: dict[str, Rank] = field(default_factory=dict)  # keyed by source: pypi, homebrew, jetbrains
+    ha_installs: int = 0
+    ranks: dict[str, Rank] = field(default_factory=dict)  # keyed by source: pypi, homebrew, jetbrains, home-assistant
     scorecard_score: float | None = None  # OpenSSF Scorecard, 0-10
     bestpractices_tiered: int | None = None  # OpenSSF Best Practices tiered percentage: 0-99, then 100/200/300
     openssf_as_of: str = ""
@@ -164,7 +170,7 @@ def main() -> None:
 
 def load_boards() -> dict[str, Board]:
     boards: dict[str, Board] = {}
-    for source, load in (("pypi", pypi_board), ("homebrew", homebrew_board)):
+    for source, load in (("pypi", pypi_board), ("homebrew", homebrew_board), ("home-assistant", home_assistant_board)):
         try:
             board = load()
         except _FETCH_ERRORS as exc:
@@ -192,6 +198,20 @@ def homebrew_board() -> Board:
         positions={as_text(dig(item, "formula")): as_int(dig(item, "number")) for item in items},
         of=len(items),  # total_items overstates what the list holds
         as_of=as_text(dig(data, "end_date")),
+    )
+
+
+def home_assistant_board() -> Board:
+    counts = {domain: as_int(dig(entry, "total")) for domain, entry in as_dict(get(_HA_CUSTOM)).items()}
+    # thousands of domains tie on a handful of installs, so each ranks one past everything strictly above it
+    first: dict[int, int] = {}
+    for index, total in enumerate(sorted(counts.values(), reverse=True), 1):
+        first.setdefault(total, index)
+    return Board(
+        positions={domain: first[total] for domain, total in counts.items()},
+        of=len(counts),
+        as_of=_STAMP,
+        counts=counts,
     )
 
 
@@ -349,6 +369,7 @@ def from_baseline(data: Json) -> Stats:
         jb_downloads=as_int(dig(data, "jb_downloads")),
         jb_version=as_text(dig(data, "jb_version")),
         jb_release_unix=as_int(dig(data, "jb_release_unix")),
+        ha_installs=as_int(dig(data, "ha_installs")),
         ranks={
             source: Rank(
                 position=as_int(dig(entry, "position")),
@@ -489,8 +510,13 @@ def collect_downloads(record: Stats, org: str, repo: str, kinds: list[str], atte
         return
     if "pre-commit" not in kinds:
         releases = as_list(attempt("gh-releases", lambda: gh(f"repos/{org}/{repo}/releases?per_page=100")))
+        # HACS installs the zip; the other assets of such a release are SBOMs, which nobody installs
+        suffix = ".zip" if "home-assistant" in kinds else ""
         if downloads := sum(
-            as_int(dig(asset, "download_count")) for release in releases for asset in as_list(dig(release, "assets"))
+            as_int(dig(asset, "download_count"))
+            for release in releases
+            for asset in as_list(dig(release, "assets"))
+            if as_text(dig(asset, "name")).endswith(suffix)
         ):
             record.gh_downloads = downloads
             return
@@ -514,6 +540,9 @@ def collect_ranks(record: Stats, project: dict[str, str], boards: dict[str, Boar
         place(record, "pypi", board, normalize(project["name"]))
     if (formula := project.get("homebrew")) and (board := boards.get("homebrew")):
         place(record, "homebrew", board, formula)
+    if (domain := project.get("home-assistant")) and (board := boards.get("home-assistant")):
+        place(record, "home-assistant", board, domain)
+        record.ha_installs = board.counts.get(domain, 0)
     if project.get("jetbrains-id") and record.jb_downloads and rank_due(record.ranks.get("jetbrains")):
         try:
             jetbrains = jetbrains_rank(record.jb_downloads)
