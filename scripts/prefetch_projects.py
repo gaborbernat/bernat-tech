@@ -112,6 +112,7 @@ query($owner: String!, $repo: String!) {
   }
 }
 """
+_GH_PAGE: Final = 100  # the most GitHub returns per listing page
 _JB_RANKED: Final = 10_000  # the marketplace listing refuses offset + max past this
 _TRANSPORT_ERRORS: Final = (urllib.error.URLError, ConnectionError, TimeoutError)
 _FETCH_ERRORS: Final = (*_TRANSPORT_ERRORS, json.JSONDecodeError)
@@ -523,11 +524,24 @@ def collect_github(record: Stats, org: str, repo: str, attempt: Attempt, *, no_r
         record.release_tag = tag
         record.release_published_at = as_text(dig(release, "published_at"))
 
-    if (pulls := attempt("gh-pulls", lambda: gh(f"repos/{org}/{repo}/pulls?state=open&per_page=100"))) is not None:
-        record.open_prs = len(as_list(pulls))
+    if (open_prs := open_pulls(org, repo, attempt)) is not None:
+        record.open_prs = open_prs
 
     if _TOKEN:
         collect_scheduled(record, org, repo, attempt)
+
+
+def open_pulls(org: str, repo: str, attempt: Attempt) -> int | None:
+    # GitHub lists at most 100 a page, and one page undercounts a repository with more open than that
+    total, page = 0, 1
+    while True:
+        path = f"repos/{org}/{repo}/pulls?state=open&per_page={_GH_PAGE}&page={page}"
+        if (pulls := attempt("gh-pulls", partial(gh, path))) is None:
+            return None
+        total += len(as_list(pulls))
+        if len(as_list(pulls)) < _GH_PAGE:
+            return total
+        page += 1
 
 
 def collect_scheduled(record: Stats, org: str, repo: str, attempt: Attempt) -> None:
