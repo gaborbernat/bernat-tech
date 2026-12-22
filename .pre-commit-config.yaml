@@ -25,9 +25,9 @@ repos:
         additional_dependencies:
           - mdformat-beautysh==1.0.0
           - mdformat-simple-breaks==0.1.0
-          - mdformat-hugo==0.3.6
+          - mdformat-hugo==0.3.7
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # frozen: v0.17.6
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4 # frozen: v0.17.7
     hooks:
       # --isolated keeps a developer's own ruff config from changing what CI enforces
       - id: ruff-check
@@ -46,7 +46,7 @@ repos:
         args: ["--isolated", "--target-version=py313", "--line-length=120", "--preview"]
         files: ^scripts/
   - repo: https://github.com/biomejs/pre-commit
-    rev: 3ca35879979221bf1f403d65f2243655a4da388f # frozen: v2.6.10
+    rev: c5af139375d63013448d618854b2e095fedd2ed2 # frozen: v2.6.11
     hooks:
       - id: biome-check
         args: ["--indent-style=space", "--line-width=120"]
