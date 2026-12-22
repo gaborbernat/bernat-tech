@@ -5,12 +5,12 @@
     "highlight": "node scripts/highlight.mjs"
   },
   "devDependencies": {
-    "glob": "15.0.3",
+    "glob": "15.0.5",
     "shiki": "4.6.1",
-    "vnu-jar": "^26.11.28"
+    "vnu-jar": "^26.12.12"
   },
   "dependencies": {
     "mermaid": "12.4.1",
-    "playwright": "1.65.2"
+    "playwright": "1.66.0"
   }
 }
