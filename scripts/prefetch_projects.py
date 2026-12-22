@@ -32,7 +32,7 @@ and the per-project ones load at most once a day.
 """
 
 # CLI progress uses stdout; get() callers use fixed HTTPS hosts; the SQL query interpolates names from projects.yaml.
-# ruff: file-ignore[print,suspicious-url-open-usage,hardcoded-sql-expression]
+# ruff: file-ignore[print,suspicious-url-open-usage,suspicious-sql-string-construction]
 
 from __future__ import annotations
 
