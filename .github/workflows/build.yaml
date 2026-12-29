@@ -190,7 +190,7 @@ jobs:
       - name: Validate RSS feed
         run: uv run --no-project --python 3.15 python -c "import xml.etree.ElementTree as ET; ET.parse('public/index.xml')"
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5.0.0
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: public
           # keep /.well-known/security.txt; the action otherwise strips all dot-dirs (.git/.github still excluded)
