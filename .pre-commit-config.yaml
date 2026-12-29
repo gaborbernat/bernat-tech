@@ -27,7 +27,7 @@ repos:
           - mdformat-simple-breaks==0.1.0
           - mdformat-hugo==0.3.7
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4 # frozen: v0.17.7
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339 # frozen: v0.17.8
     hooks:
       # --isolated keeps a developer's own ruff config from changing what CI enforces
       - id: ruff-check
